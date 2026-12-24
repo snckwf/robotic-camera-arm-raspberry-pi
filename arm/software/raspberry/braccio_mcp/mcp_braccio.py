@@ -21,7 +21,7 @@ import urllib.request
 API = os.environ.get("BRACCIO_API", "http://127.0.0.1:8091")
 LCD = os.environ.get("BRACCIO_LCD", "http://127.0.0.1:8092")
 F_CONF = os.environ.get("BRACCIO_MCP_CONF", os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp.json"))
-VERSIONE = "1.0"
+VERSIONE = "1.1"   # 16/11/2026: Camera Module 3 (16:9), autofocus (parametro fuoco, strumento fuoco)
 GIUNTI = ["base", "spalla", "gomito", "tilt", "rotazione"]
 
 
@@ -120,16 +120,59 @@ def t_luce(a):
     return f"Light {r['livello']}% #{r['colore']}"
 
 
+def formato_camera():
+    """Sensor width and height (photo proportions); Camera Module 3 = 4608x2592 (16:9)."""
+    try:
+        f = api("/api/stato").get("camera", {}).get("formato")
+        if f and len(f) == 2:
+            return int(f[0]), int(f[1])
+    except Exception:  # noqa: BLE001
+        pass
+    return 4608, 2592
+
+
+def _fuoco_testo(f):
+    t = f"focus: {f.get('esito')}"
+    if f.get("lens_position") is not None:
+        t += f", LensPosition {f['lens_position']}"
+    if f.get("distanza_cm"):
+        t += f" (~{f['distanza_cm']} cm)"
+    return t
+
+
 def t_foto(a):
+    w_s, h_s = formato_camera()
     larg = int(a.get("larghezza", 1280))
-    larg = max(320, min(3280, larg))
-    alt = round(larg * 3 / 4)
+    larg = max(320, min(w_s, larg))
+    alt = round(larg * h_s / w_s)
+    fuoco = a.get("fuoco", True)
     par = {"ris": f"{larg}x{alt}", "zoom": a.get("zoom", 1), "cx": a.get("cx"), "cy": a.get("cy"),
-           "hq": 1 if a.get("alta_qualita") else 0, "luce": a.get("luce")}
+           "hq": 1 if a.get("alta_qualita") else 0, "luce": a.get("luce"), "fuoco": 1 if fuoco else 0}
     q = urllib.parse.urlencode({k: v for k, v in par.items() if v is not None})
-    jpg = http(f"{API}/api/scatta?{q}", timeout=60, binario=True)
+    try:
+        with urllib.request.urlopen(f"{API}/api/scatta?{q}", timeout=90) as r:
+            jpg = r.read()
+            esito_fuoco, lente = r.headers.get("X-Fuoco", "no"), r.headers.get("X-Lens-Position")
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read()).get("errore", str(e))
+        except Exception:  # noqa: BLE001
+            msg = str(e)
+        raise RuntimeError(msg) from None
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"service not reachable ({API}): {e.reason}") from None
+    testo = f"Photo {larg}x{alt}, zoom {par['zoom']}, {len(jpg) // 1024} KB"
+    if esito_fuoco != "no":
+        testo += f", focus {esito_fuoco}" + (f" (LensPosition {lente})" if lente else "")
     return [{"type": "image", "data": base64.b64encode(jpg).decode(), "mimeType": "image/jpeg"},
-            {"type": "text", "text": f"Photo {larg}x{alt}, zoom {par['zoom']}, {len(jpg) // 1024} KB"}]
+            {"type": "text", "text": testo}]
+
+
+def t_fuoco(a):
+    f = http(f"{API}/api/fuoco?" + urllib.parse.urlencode(
+        {k: v for k, v in {"zoom": a.get("zoom"), "cx": a.get("cx"), "cy": a.get("cy")}.items() if v is not None}),
+        timeout=40)
+    return _fuoco_testo(f) + f", {f.get('secondi')} s"
 
 
 def t_preset_elenco(_):
@@ -189,11 +232,16 @@ STRUMENTI = {
              {"livello": {"type": "integer", "minimum": 0, "maximum": 100},
               "colore": {"type": "string", "description": "hexadecimal RRGGBB, e.g. ffffff"}}),
     "foto": (t_foto, "Takes a photo with the arm camera (waits for movements to end) and returns it. "
-             "zoom 1..8 crops around cx, cy (0..1 on the sensor).",
+             "zoom 1..8 crops around cx, cy (0..1 on the sensor). With autofocus cameras (Camera Module 3) "
+             "it focuses on the framed area before the shot.",
              {"zoom": NUM, "cx": NUM, "cy": NUM,
-              "larghezza": {"type": "integer", "description": "width in pixels, 320..3280 (default 1280, 4:3 format)"},
-              "alta_qualita": {"type": "boolean", "description": "full-sensor shot, sharper but ~2 s"},
-              "luce": {"type": "integer", "description": "turns the light on at this level before the shot"}}),
+              "larghezza": {"type": "integer", "description": "width in pixels, 320..4608 (default 1280, sensor proportions)"},
+              "alta_qualita": {"type": "boolean", "description": "full-sensor shot, sharper but ~2-3 s"},
+              "luce": {"type": "integer", "description": "turns the light on at this level before the shot"},
+              "fuoco": {"type": "boolean", "description": "autofocus before the shot (default yes)"}}),
+    "fuoco": (t_fuoco, "Focuses the camera (autofocus cycle) and returns the result and the LensPosition "
+              "(dioptres: 1/metres). With zoom > 1 it focuses on the area around cx, cy.",
+              {"zoom": NUM, "cx": NUM, "cy": NUM}),
     "posizioni": (t_preset_elenco, "List of saved positions.", {}),
     "vai_posizione": (t_preset_vai, "Moves the arm to a saved position.", {"nome": {"type": "string"}}),
     "salva_posizione": (t_preset_salva, "Saves the current position with a name.", {"nome": {"type": "string"}}),

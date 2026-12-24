@@ -1,6 +1,8 @@
-# Arm
+# Arm v.1
 
 > 📖 **[Full article on www.emgi.it (in Italian)](https://www.emgi.it/2026/10/19/braccio-robotico-telecamera-raspberry-pi-stampato-3d/)** · [back to the project](../README.md)
+> 
+> This is the **v.1** arm. The moving part has been redesigned in cobot style: see **[arm v.2](../arm-v2/)**. Base, electronics box, wiring and software below are used by both.
 
 ![3D-printed robotic arm, complete model](images/arm-complete.png)
 

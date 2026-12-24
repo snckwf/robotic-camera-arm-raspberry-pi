@@ -1,6 +1,8 @@
 3D-PRINTED BENCH ROBOTIC ARM WITH CAMERA - ARM SOFTWARE
 =======================================================
-Full article (in Italian): https://www.emgi.it/2026/10/19/braccio-robotico-telecamera-raspberry-pi-stampato-3d/
+v.2 cobot-style arm (in Italian): https://www.emgi.it/2026/12/24/braccio-robotico-stile-cobot-telecamera-raspberry-pi-v2/
+v.1 arm, electronics and setup (in Italian): https://www.emgi.it/2026/10/19/braccio-robotico-telecamera-raspberry-pi-stampato-3d/
+Last modified: 24/12/2026
 
 The easiest way to install everything is to let Claude guide you (claude.ai or Claude Desktop):
 attach this zip, or the single files, and ask for the procedures one step at a time.
@@ -20,6 +22,7 @@ WHAT'S INSIDE
 -------------
 raspberry/opt/braccio/braccio_web.py   web server + motor control (port 8091)
 raspberry/opt/braccio/ui/index.html    the web page: video, controls, zoom, photos, video, light, positions, calibration
+raspberry/camui/app.py                 CamUI with autofocus and full field of view for the Camera Module 3 (see CAMERA)
 raspberry/systemd/*.service            automatic start: braccio-web, camui, go2rtc
 raspberry/go2rtc/go2rtc.yaml           go2rtc: H.264 video (hardware encoder), RTSP, recording
 raspberry/braccio_mcp/mcp_braccio.py   MCP server for Claude (standard library only)
@@ -70,10 +73,21 @@ Without the PCA9685 the servos can also be driven from the GPIOs: in /opt/bracci
 "tipo": "hw" (hardware PWM on GPIO12/13, needs dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4 in config.txt)
 or "tipo": "sw" with "gpio": number (software pulses, the servos jitter a little).
 
+CAMERA
+------
+The program recognises the connected sensor and offers the right resolutions:
+  - Camera Module 3, standard or Wide (IMX708, 16:9, autofocus): the one used on v.2;
+  - Camera Module 2 (IMX219, 4:3, fixed focus).
+With the Camera Module 3 copy raspberry/camui/app.py over ~/CamUI/app.py (keep a copy of the original) and restart
+the camui service: it adds the autofocus cycle before every photo, the "Focus" button and the full field of view in
+the video. It is the CamUI file by James Mitchell (MIT licence, see raspberry/camui/LICENSE) with the changes made for
+the arm. Without this file photos still work, but without the autofocus cycle.
+
 VIDEO
 -----
-Recommended video resolution 1640x1232 (arm page -> Image -> Video): at 3280x2464 the CamUI JPEG
-encoding takes all 4 cores of the Pi 4. Photos stay at 8 MP with "High quality".
+Recommended video resolution (arm page -> Image -> Video): 1920x1080 with the Camera Module 3, 1640x1232 with the
+Camera Module 2. At full sensor the CamUI JPEG encoding takes all 4 cores of the Pi 4.
+Photos stay at full sensor with "High quality".
 Recording (Record button, or the "registra" tool for Claude) saves MP4 files in /opt/braccio/dati/video
 taking the video from go2rtc without re-encoding. Videos are not included in the backup.
 

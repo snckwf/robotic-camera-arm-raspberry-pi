@@ -24,12 +24,12 @@
   button.rec { background: #c62828; border-color: #c62828; color: #fff; }
 .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--tenue); margin: 0 0 10px; font-weight: 600; }
   .colonna { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-  .camera { position: relative; background: #000; border-radius: var(--raggio); overflow: hidden; aspect-ratio: 4 / 3; border: 1px solid var(--bordo); cursor: grab; touch-action: none; }
+  .camera { position: relative; background: #000; border-radius: var(--raggio); overflow: hidden; aspect-ratio: var(--formato, 16 / 9); border: 1px solid var(--bordo); cursor: grab; touch-action: none; }
   .camera.trascina { cursor: grabbing; }
   .camera img { width: 100%; height: 100%; object-fit: fill; display: block; transform-origin: 50% 50%; user-select: none; -webkit-user-drag: none; }
   .camera .sovra { position: absolute; left: 10px; bottom: 10px; font: 12px var(--mono); background: rgba(0,0,0,.55); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
   .camera .zoomtag { position: absolute; right: 10px; top: 10px; font: 13px var(--mono); background: rgba(0,0,0,.55); padding: 3px 8px; border-radius: 6px; pointer-events: none; }
-  .camera .mini { position: absolute; right: 10px; bottom: 10px; width: 96px; aspect-ratio: 4/3; border: 1px solid rgba(255,255,255,.5); background: rgba(0,0,0,.35); pointer-events: none; display: none; }
+  .camera .mini { position: absolute; right: 10px; bottom: 10px; width: 112px; aspect-ratio: var(--formato, 16 / 9); border: 1px solid rgba(255,255,255,.5); background: rgba(0,0,0,.35); pointer-events: none; display: none; }
   .camera .mini i { position: absolute; border: 1.5px solid var(--accento); }
   .camera .mirino { position: absolute; inset: 0; pointer-events: none; }
   .camera .mirino::before, .camera .mirino::after { content: ""; position: absolute; background: rgba(43,179,163,.45); }
@@ -101,7 +101,7 @@
         <span class="val" id="zoomVal">×1.0</span>
         <button id="btnZoomReset">Reset</button>
       </div>
-      <p class="nota">Mouse wheel to zoom, drag the image to pan, double-click to centre. Photos use the same crop on the full sensor.</p>
+      <p class="nota">Mouse wheel to zoom, drag the image to pan, double-click to centre. Photos use the same crop on the full sensor. Focus: continuous in the video, autofocus cycle (on the enlarged area) before every photo.</p>
       <div class="riga" style="margin-top:10px">
         <span class="etich">Video</span>
         <select id="selLive" style="flex:1"></select>
@@ -119,10 +119,12 @@
       <div class="riga">
         <span class="etich">Resolution</span>
         <select id="selFoto" style="flex:1"></select>
-        <button class="tog" id="btnHQ" title="Full 8 MP sensor (the video stops for ~2 s). Off: video frame, instant">High quality</button>
+        <button class="tog" id="btnHQ" title="Full 12 MP sensor (the video stops for ~2 s). Off: video frame, instant">High quality</button>
       </div>
       <div class="riga" style="margin-top:8px">
         <button class="primario" id="btnScatta">Take photo</button>
+        <button id="btnFuoco" title="Autofocus cycle on the framed area (when zoomed: on the enlarged area)">Focus</button>
+        <span class="val" id="fuocoVal" style="width:auto"></span>
         <label class="riga" style="gap:6px"><input type="checkbox" id="scattoLuce" checked> with light</label>
       </div>
       <div class="galleria" id="galleria"></div>
@@ -276,6 +278,8 @@ for (const ev of ["pointerup", "pointercancel"]) cam.addEventListener(ev, () => 
 // ---------------- video and photo resolutions
 function riempiCamera(c) {
   if (camPronta) return;
+  if (c.formato) document.documentElement.style.setProperty("--formato", `${c.formato[0]} / ${c.formato[1]}`);
+  $("btnFuoco").style.display = c.autofocus ? "" : "none";
   $("selLive").innerHTML = c.live.map(([i, w, h]) => `<option value="${i}">${w} × ${h}${i === 0 ? " (full sensor, heavy)" : ""}</option>`).join("");
   $("selFoto").innerHTML = c.foto.map(([w, h]) => `<option value="${w}x${h}">${w} × ${h} (${(w * h / 1e6).toFixed(1)} MP)</option>`).join("");
   camPronta = true;
@@ -418,9 +422,10 @@ async function caricaPreset() {
   for (const n of nomi) {
     const v = p[n], d = document.createElement("div"); d.className = "preset";
     d.innerHTML = `<span></span><small>${["base","spalla","gomito","tilt","rotazione"].map(k => v[k] ?? "–").join(" / ")}</small>
-      <button class="primario">Go</button><button title="Delete">✕</button>`;
+      <button class="primario">Go</button><button title="Save the current position here">Update</button><button title="Delete">✕</button>`;
     d.querySelector("span").textContent = n;
-    const [vai, del] = d.querySelectorAll("button");
+    const [vai, agg, del] = d.querySelectorAll("button");
+    agg.onclick = () => { if (confirm("Update " + n + " with the current arm position?")) api("/preset/salva?nome=" + encodeURIComponent(n)).then(() => { caricaPreset(); avviso("Position updated", true); }).catch(e => avviso(e.message)); };
     vai.onclick = () => api("/preset?nome=" + encodeURIComponent(n)).catch(e => avviso(e.message));
     del.onclick = () => { if (confirm(`Delete «${n}»?`)) api("/preset/elimina?nome=" + encodeURIComponent(n)).then(caricaPreset); };
     box.appendChild(d);
@@ -438,7 +443,10 @@ $("btnScatta").onclick = async () => {
   try {
     const luce = $("scattoLuce").checked ? `&luce=${Math.max(60, +$("luceLiv").value)}&colore=${$("luceCol").value.slice(1)}` : "";
     const ris = $("selFoto").value;
-    const blob = await api(`/scatta?attesa=0.4&ris=${ris}&zoom=${Z.z.toFixed(2)}&cx=${Z.cx.toFixed(4)}&cy=${Z.cy.toFixed(4)}` + luce);
+    const r = await fetch(`/api/scatta?attesa=0.4&ris=${ris}&zoom=${Z.z.toFixed(2)}&cx=${Z.cx.toFixed(4)}&cy=${Z.cy.toFixed(4)}` + luce);
+    if (!r.ok) { let m = r.statusText; try { m = (await r.json()).errore || m; } catch (_) {} throw new Error(m); }
+    const blob = await r.blob(), fz = r.headers.get("X-Fuoco"), lp = r.headers.get("X-Lens-Position");
+    if (fz && fz !== "no") $("fuocoVal").textContent = (fz === "ok" ? "in focus" : "focus: " + fz) + (lp ? ` · lens ${(+lp).toFixed(2)}` : "");
     const url = URL.createObjectURL(blob), a = document.createElement("a");
     const ora = new Date(), nome = `arm_${ora.toISOString().slice(0,19).replace(/[:T]/g, "-")}.jpg`;
     a.href = url; a.download = nome; a.title = nome;
@@ -447,6 +455,16 @@ $("btnScatta").onclick = async () => {
     while ($("galleria").children.length > 8) $("galleria").lastChild.remove();
   } catch (e) { avviso(e.message); }
   $("btnScatta").disabled = false; $("btnScatta").textContent = "Take photo";
+};
+$("btnFuoco").onclick = async () => {
+  $("btnFuoco").disabled = true; $("fuocoVal").textContent = "focusing…";
+  try {
+    const f = await api(`/fuoco?zoom=${Z.z.toFixed(2)}&cx=${Z.cx.toFixed(4)}&cy=${Z.cy.toFixed(4)}`);
+    $("fuocoVal").textContent = `${f.esito}` + (f.lens_position != null ? ` · lens ${f.lens_position.toFixed(2)}` : "")
+      + (f.distanza_cm ? ` (~${f.distanza_cm} cm)` : "");
+    avviso("Focus: " + f.esito, f.esito === "in focus");
+  } catch (e) { $("fuocoVal").textContent = ""; avviso(e.message); }
+  $("btnFuoco").disabled = false;
 };
 
 // ---------------- calibration (field names in English, config keys stay as in the code)
