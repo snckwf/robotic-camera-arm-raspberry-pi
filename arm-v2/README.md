@@ -53,8 +53,9 @@ For base and electronics see the [v.1 list](../arm/README.md). The new parts nee
 | `stl/` | 30 STL files already oriented for printing, numbered; the quantity is in the name (`PRINT_4x`). Settings in [`stl/README.txt`](stl/README.txt) |
 | `step/` | The same parts in STEP format |
 | `downloads/` | Zip with all the STL files, and a single STL preview of all the parts |
-| `docs/assembly_guide_IT.html` | 20-step assembly guide with 3D drawings, parts and screws (in Italian, opens in the browser) |
-| `docs/assembly_guide_IT.pdf` | The same guide as PDF |
+| `docs/assembly_guide_EN.html` | 20-step assembly guide with 3D drawings, parts and screws (English, download it and open it in the browser) |
+| `docs/assembly_guide_EN.pdf` | The same guide as PDF |
+| `docs/assembly_guide_IT.html`, `docs/assembly_guide_IT.pdf` | The guide in Italian |
 
 ![Parts to print](images/parts.jpg)
 
